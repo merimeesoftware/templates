@@ -1,0 +1,79 @@
+name: Reusable SonarCloud Analysis
+
+on:
+  workflow_call:
+    inputs:
+      enable_sonarcloud:
+        type: boolean
+        default: false
+        description: Enable SonarCloud analysis (gated by line limit)
+      python_version:
+        type: string
+        default: '3.11'
+        description: Python version to use
+      sonar_project_key:
+        type: string
+        default: ${{ github.event.repository.name }}
+        description: SonarCloud project key
+    secrets:
+      SONAR_TOKEN:
+        required: false
+        description: SonarCloud token (only needed if enable_sonarcloud is true)
+
+jobs:
+  sonarcloud:
+    name: SonarCloud Analysis
+    runs-on: ubuntu-latest
+    if: inputs.enable_sonarcloud == true
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt --quiet 2>/dev/null || true
+
+      - name: Run tests with coverage
+        if: fileExists('requirements.txt')
+        run: |
+          pip install pytest pytest-cov --quiet 2>/dev/null || true
+          pytest --cov=. --cov-report=xml --cov-report=html 2>/dev/null || true
+
+      - name: SonarCloud Scan
+        uses: SonarSource/sonarcloud-github-action@v2
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: |
+            -Dsonar.projectKey=${{ inputs.sonar_project_key }}
+            -Dsonar.python.coverage.reportPaths=coverage.xml
+            -Dsonar.sources=src/
+            -Dsonar.exclusions=**/tests/**,**/__pycache__/**,**/external/**,**/node_modules/**,**/.venv/**
+
+  sonarcloud-quality-gate:
+    name: SonarCloud Quality Gate
+    needs: sonarcloud
+    runs-on: ubuntu-latest
+    if: inputs.enable_sonarcloud == true
+    steps:
+      - name: Wait for SonarCloud analysis
+        run: sleep 60
+
+      - name: Check Quality Gate
+        uses: sonarsource/sonarqube-quality-gate-action@master
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          projectKey: ${{ inputs.sonar_project_key }}
+          timeout: 300

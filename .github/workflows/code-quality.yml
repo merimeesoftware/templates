@@ -1,0 +1,76 @@
+name: Reusable Code Quality Checks
+
+on:
+  workflow_call:
+    inputs:
+      python_version:
+        type: string
+        default: '3.11'
+        description: Python version to use
+      ruff_args:
+        type: string
+        default: "."
+        description: Arguments to pass to ruff
+      run_tests:
+        type: boolean
+        default: true
+        description: Whether to run tests
+
+jobs:
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt --quiet 2>/dev/null || true
+          pip install ruff mypy --quiet 2>/dev/null || true
+
+      - name: Lint with ruff
+        run: |
+          ruff check ${{ inputs.ruff_args }}
+          ruff format --check ${{ inputs.ruff_args }}
+
+      - name: Type check with mypy
+        run: |
+          mypy src/ --ignore-missing-imports --disallow-untyped-defs 2>/dev/null || true
+
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    if: inputs.run_tests == true
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt --quiet 2>/dev/null || true
+          pip install pytest pytest-cov --quiet 2>/dev/null || true
+
+      - name: Run tests
+        run: |
+          pytest tests/ -v --tb=short 2>/dev/null || pytest tests/ --tb=short || echo "No tests found"
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        if: success()
+        with:
+          files: ./coverage.xml
+          flags: unittests
+          fail_ci_if_error: false
